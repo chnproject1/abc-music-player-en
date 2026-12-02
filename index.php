@@ -2,6 +2,14 @@
 // ──────────────────────────────────────────
 //  abcMusic — Página de entrega de la canción (ES)
 //  music.abcmusic.tech/{uuid}
+//
+//  UMA página só, igual pra quem comprou e pra quem recebeu: a canção, a letra
+//  e o botão de compartilhar. NÃO tem modo de edição: a foto se troca só no app
+//  (o portal grava a capa nova em presentes.cover_url), e esta página lê o
+//  Supabase a cada abertura — o mesmo link já mostra a foto nova.
+//  Serve os pedidos de todos os funis (V2, V3, recuperação): todos gravam a
+//  mesma tabela `presentes`, pelo n8n.
+//  Desenho: o do app (abc-app). Prévia em dev-local-v3/previa-pagina.
 // ──────────────────────────────────────────
 
 $path = trim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH), '/');
@@ -39,573 +47,269 @@ if (empty($rows)) {
 
 $m         = $rows[0];
 $titulo    = htmlspecialchars($m['titulo']    ?? 'Tu canción especial');
-$audio_url = htmlspecialchars($m['audio_url'] ?? '');
 $cover_url = htmlspecialchars($m['cover_url'] ?? '');
+
+// O que a página usa, entregue ao JavaScript (os HEX_* impedem que um texto da
+// letra feche a tag <script>).
+$dados = json_encode([
+    'titulo' => (string)($m['titulo']    ?? ''),
+    'nome'   => (string)($m['nome']      ?? ''),
+    'letra'  => (string)($m['letra']     ?? ''),
+    'audio'  => (string)($m['audio_url'] ?? ''),
+    'capa'   => (string)($m['cover_url'] ?? ''),
+], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?: '{}';
+
+// A capa pode ter sido trocada agora há pouco no app: o navegador confere sempre.
+header('Cache-Control: no-cache');
 ?>
 <!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#FDFFF1">
   <meta property="og:title"       content="<?= $titulo ?> 🎵">
   <meta property="og:description" content="Una canción hecha solo para ti por abcMusic.">
   <meta property="og:image"       content="<?= $cover_url ?>">
-  <meta name="theme-color"        content="#f6f8ee">
   <title><?= $titulo ?> — abcMusic</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    /* Cores e fonte do app (abc-app). A página é um presente: tudo centrado, a capa como
+       uma foto emoldurada, o tocador num cartão só e a letra como peça principal. */
+    :root {
+      --fonte-titulo: "Gabarito", ui-rounded, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --creme: #FDFFF1; --branco: #FFFFFF; --verde: #0F4122; --salvia: #8CB879; --salvia-2: #DDEBC9; --salvia-3: #4F8540;
+      --terracota: #B34C36; --manteiga: #F8E06C;
+      --texto: #0F4122; --texto-2: rgba(15, 65, 34, .68); --texto-3: rgba(15, 65, 34, .46);
+    --fio: rgba(15, 65, 34, .09); --sombra-1: 0 1px 2px rgba(15, 65, 34, .03), 0 10px 30px rgba(15, 65, 34, .06);
+      --sombra-2: 0 2px 8px rgba(15, 65, 34, .08), 0 24px 56px rgba(15, 65, 34, .18);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background: var(--creme); color: var(--texto); min-height: 100dvh; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+    button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; touch-action: manipulation; }
+    button svg, a svg { pointer-events: none; }
+    a { color: inherit; text-decoration: none; }
+    img { display: block; }
 
-    body {
-      min-height: 100dvh;
-      background: #f6f8ee;
-      color: #24301d;
-      font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      overflow-x: hidden;
-    }
+    #tela { max-width: 480px; margin: 0 auto; padding: 0 20px calc(env(safe-area-inset-bottom) + 36px); }
+    .pagina { position: relative; isolation: isolate; }
+    .nota { color: var(--texto-3); font-size: .8125rem; line-height: 1.4; letter-spacing: .005em; text-wrap: balance; text-align: center; }
 
-    /* ── Blurred cover backdrop ── */
-    .bg-blur {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      background-image: url('<?= $cover_url ?>');
-      background-size: cover;
-      background-position: center;
-      /* Tema claro (2026-09-28): a capa continua no fundo, só que como um
-         véu suave sobre o creme — antes era escurecida a 12%. */
-      filter: blur(90px) saturate(1.3);
-      opacity: .22;
-      transform: scale(1.2);
-    }
+    /* a cor da própria foto, bem suave, atrás de tudo no topo */
+    .ambiente { position: absolute; z-index: -1; top: 0; left: -20px; right: -20px; height: 620px; overflow: hidden; pointer-events: none; -webkit-mask-image: linear-gradient(#000 40%, transparent); mask-image: linear-gradient(#000 40%, transparent); }
+    .ambiente img { width: 100%; height: 100%; object-fit: cover; filter: blur(70px) saturate(1.4); transform: scale(1.6); opacity: .3; }
+    .ambiente.mono { background: radial-gradient(90% 70% at 50% 0%, var(--salvia-2), transparent); }
 
-    /* ── Page ── */
-    .page {
-      position: relative;
-      z-index: 1;
-      width: 100%;
-      max-width: 480px;
-      min-height: 100dvh;
-      display: flex;
-      flex-direction: column;
-      padding: 0 28px 48px;
-    }
+    .barra { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: calc(env(safe-area-inset-top) + 12px) 0 6px; }
+    .b-esq { display: flex; align-items: center; gap: 9px; }
+    .b-logo { width: 32px; height: 32px; border-radius: 50%; box-shadow: 0 2px 8px rgba(15, 65, 34, .18); }
+    .b-marca { font: 700 1.0625rem/1 var(--fonte-titulo); letter-spacing: -.01em; }
+    .b-circ { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .8); border: 1px solid var(--fio); transition: transform .1s ease-out; }
+    .b-circ:active { transform: scale(.92); }
+    .b-circ svg { width: 19px; height: 19px; }
 
-    /* ── Top bar ── */
-    .top-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 56px 0 28px;
-    }
-    .icon-btn {
-      background: none;
-      border: none;
-      cursor: pointer;
-      color: #24301d;
-      padding: 6px;
-      display: flex;
-      align-items: center;
-      opacity: 0.75;
-      transition: opacity .15s;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .icon-btn:hover { opacity: 1; }
-    .top-label {
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: .18em;
-      text-transform: uppercase;
-      color: #24301d;
-    }
+    /* a dedicatória: "Una canción para" + o nome, grande */
+    .dedic { text-align: center; margin-top: 14px; }
+    .dedic small { display: block; font-size: .8125rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--terracota); }
+    .dedic h1 { font: 800 3.25rem/1 var(--fonte-titulo); letter-spacing: -.04em; margin-top: 6px; text-wrap: balance; overflow-wrap: anywhere; }
+    .dedic h1.longo { font-size: 2.25rem; line-height: 1.05; }
 
-    /* ── Cover ── */
-    .cover-wrap {
-      width: 100%;
-      aspect-ratio: 1;
-      border-radius: 10px;
-      overflow: hidden;
-      box-shadow: 0 24px 60px rgba(36,48,29,.22);
-      margin-bottom: 36px;
-      background: #e7f1d6;
-    }
-    .cover-wrap img {
-      width: 100%; height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-    .cover-placeholder {
-      width: 100%; height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 88px;
-    }
+    /* a capa: uma foto emoldurada, levemente torta; endireita e cresce quando toca */
+    .arte { width: min(78%, 300px); margin: 26px auto 0; aspect-ratio: 1; position: relative; transform: rotate(-2.5deg) scale(.94); transition: transform .6s cubic-bezier(.2, .9, .25, 1); }
+    .arte.tocando { transform: none; }
+    .capa { position: relative; overflow: hidden; container-type: inline-size; width: 100%; height: 100%; border-radius: 26px; border: 7px solid #fff; background: var(--salvia-2); box-shadow: 0 0 0 1px var(--fio), 0 20px 44px rgba(15, 65, 34, .16); }
+    .capa img { width: 100%; height: 100%; object-fit: cover; }
+    .capa span { position: absolute; inset: 0; display: grid; place-items: center; font: 800 1.5rem/1 var(--fonte-titulo); font-size: 46cqw; letter-spacing: -.03em; }
 
-    /* ── Track info ── */
-    .track-info {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 20px;
-    }
-    .track-text { flex: 1; min-width: 0; }
-    .track-title {
-      font-size: 22px;
-      font-weight: 800;
-      color: #24301d;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      margin-bottom: 4px;
-      line-height: 1.2;
-    }
-    .track-sub {
-      font-size: 14px;
-      font-weight: 500;
-      color: #74806a;
-    }
-    .heart-btn {
-      background: none;
-      border: none;
-      cursor: pointer;
-      color: #3f7d20;
-      padding: 6px;
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      transition: transform .1s;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .heart-btn:active { transform: scale(.88); }
+    /* o tocador: um cartão só, de vidro */
+    .tocador { margin-top: 30px; padding: 16px 20px 20px; border-radius: 28px; background: rgba(255, 255, 255, .7); border: 1px solid var(--fio); box-shadow: var(--sombra-1); }
+    .t-topo { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+    .t-topo b { flex: 1; min-width: 0; font-weight: 600; font-size: .9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .t-topo span { flex: none; font-size: .75rem; font-weight: 600; color: var(--texto-3); font-variant-numeric: tabular-nums; }
+    .eq { flex: none; display: flex; align-items: flex-end; gap: 3px; width: 18px; height: 16px; }
+    .eq i { flex: 1; height: 30%; border-radius: 2px; background: var(--salvia); transform-origin: bottom; }
+    .tocador.tocando .eq i { animation: eq .9s ease-in-out infinite alternate; }
+    .tocador.tocando .eq i:nth-child(2) { animation-duration: .6s; animation-delay: -.3s; }
+    .tocador.tocando .eq i:nth-child(3) { animation-duration: .75s; animation-delay: -.5s; }
+    @keyframes eq { from { height: 25%; } to { height: 100%; } }
+    .scrub { margin-top: 6px; padding: 12px 0 0; touch-action: none; cursor: pointer; }
+    .scrub-trilho { height: 5px; border-radius: 99px; background: rgba(15, 65, 34, .09); overflow: hidden; transition: transform .18s ease-out; }
+    .scrub.pegou .scrub-trilho { transform: scaleY(1.9); }
+    .scrub-trilho i { display: block; height: 100%; background: var(--salvia-3); border-radius: 99px; transform-origin: left; transform: scaleX(0); }
+    .scrub-tempos { display: flex; justify-content: space-between; margin-top: 8px; font-size: .75rem; font-weight: 600; color: var(--texto-3); font-variant-numeric: tabular-nums; }
+    .tocar-linha { display: flex; justify-content: center; align-items: center; gap: 28px; margin-top: 2px; }
+    .tocar-g { width: 70px; height: 70px; border-radius: 50%; background: var(--manteiga); display: grid; place-items: center; box-shadow: 0 8px 22px rgba(214, 180, 40, .34); transition: transform .1s ease-out; }
+    .tocar-g:active { transform: scale(.93); }
+    .tocar-g svg { width: 28px; height: 28px; fill: var(--verde); }
+    .pulo { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; color: var(--texto-2); font-size: .6875rem; font-weight: 700; position: relative; transition: transform .1s ease-out; }
+    .pulo:active { transform: scale(.9); }
+    .pulo svg { width: 34px; height: 34px; }
+    .pulo span { position: absolute; inset: 0; display: grid; place-items: center; padding-top: 3px; }
 
-    /* ── Progress bar ── */
-    .progress-section { margin-bottom: 20px; }
+    .btn { display: flex; justify-content: center; align-items: center; gap: 8px; width: 100%; min-height: 54px; padding: 12px 20px; border-radius: 99px; background: #fff; color: var(--verde); border: 1px solid var(--fio); font-weight: 600; font-size: 1.0625rem; letter-spacing: -.01em; transition: transform .1s ease-out; }
+    .btn:active { transform: scale(.97); }
+    .btn svg { flex: none; width: 20px; height: 20px; color: var(--terracota); }
+    .btn.sol { background: var(--manteiga); color: var(--verde); }
+    .btn.liso { background: none; border: 0; color: var(--terracota); min-height: 46px; font-size: .9375rem; }
+    .regalar { margin-top: 16px; box-shadow: var(--sombra-1); }
+    .regalar + .nota { margin-top: 10px; }
 
-    .progress-track-wrap {
-      position: relative;
-      height: 4px;
-      cursor: pointer;
-      margin-bottom: 6px;
-      border-radius: 2px;
-    }
-    .progress-track-wrap::before {
-      content: '';
-      position: absolute;
-      inset: -8px 0;
-    }
-    .progress-bg {
-      position: absolute;
-      inset: 0;
-      background: #dfe6d2;
-      border-radius: 2px;
-    }
-    .progress-fill {
-      position: absolute;
-      left: 0; top: 0; bottom: 0;
-      width: 0%;
-      background: #3f7d20;
-      border-radius: 2px;
-      pointer-events: none;
-      transition: width .25s linear;
-    }
-    .progress-track-wrap:hover .progress-fill { background: #2d5e14; }
-    .progress-thumb {
-      position: absolute;
-      top: 50%;
-      left: 0%;
-      transform: translate(-50%, -50%);
-      width: 12px; height: 12px;
-      background: #3f7d20;
-      border-radius: 50%;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity .15s;
-    }
-    .progress-track-wrap:hover .progress-thumb { opacity: 1; }
+    /* a letra: a peça principal, em verde */
+    .letra-cx { margin-top: 38px; padding: 0 4px; }
+    .letra-cx::before { content: none; }
+    .letra-topo { display: flex; align-items: center; gap: 12px; }
+    .letra-topo i { display: none; }
+    .letra-topo i svg { width: 19px; height: 19px; }
+    .letra-topo h2 { flex: none; font: 700 .8125rem/1 var(--fonte-titulo); letter-spacing: .14em; text-transform: uppercase; color: var(--terracota); } .letra-topo::after { content: ""; flex: 1; height: 1px; background: var(--fio); }
+    .letra-fixa { padding: 22px 0 10px; display: grid; gap: 26px; }
+    .letra-fixa.cortada { max-height: 340px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent); }
+    .estrofe small { display: block; font-size: .6875rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--salvia-3); margin-bottom: 7px; }
+    .estrofe p { font-size: 1.0625rem; line-height: 1.7; color: var(--texto-2); }
+    .estrofe.coro p { font: 700 1.25rem/1.45 var(--fonte-titulo); letter-spacing: -.012em; color: var(--verde); padding-left: 16px; border-left: 3px solid var(--manteiga); }
 
-    .time-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 11px;
-      font-weight: 600;
-      color: #74806a;
-      font-variant-numeric: tabular-nums;
-    }
+    /* o convite, pra quem recebeu */
+    .convite { margin-top: 30px; padding: 22px 0 0; border-top: 1px solid var(--fio); display: flex; align-items: center; gap: 14px; }
+    .convite img { flex: none; width: 48px; height: 48px; border-radius: 50%; }
+    .convite div { flex: 1; min-width: 0; }
+    .convite b { display: block; font: 700 1.0625rem/1.2 var(--fonte-titulo); letter-spacing: -.01em; }
+    .convite span { display: block; font-size: .875rem; color: var(--texto-2); line-height: 1.35; margin-top: 2px; }
+    .convite a { flex: none; min-height: 42px; padding: 0 16px; border-radius: 99px; background: var(--manteiga); color: var(--verde); font-weight: 700; font-size: .9375rem; display: grid; place-items: center; transition: transform .1s ease-out; }
+    .convite a:active { transform: scale(.95); }
+    .rodape { margin-top: 26px; }
 
-    /* ── Controls ── */
-    .controls {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 28px;
-    }
-    .ctrl-btn {
-      background: none;
-      border: none;
-      cursor: pointer;
-      color: #74806a;
-      padding: 8px;
-      display: flex;
-      align-items: center;
-      transition: color .15s, transform .1s;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .ctrl-btn:hover { color: #24301d; }
-    .ctrl-btn:active { transform: scale(.9); }
-    .ctrl-btn.active { color: #3f7d20; }
-    .ctrl-btn.active::after {
-      content: '';
-      display: block;
-      position: absolute;
-      bottom: 0; left: 50%;
-      transform: translateX(-50%);
-      width: 4px; height: 4px;
-      background: #3f7d20;
-      border-radius: 50%;
-    }
-    .ctrl-btn { position: relative; }
-
-    .play-btn {
-      width: 64px; height: 64px;
-      border-radius: 50%;
-      background: #3f7d20;
-      border: none;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: transform .12s, background .12s;
-      flex-shrink: 0;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .play-btn:hover { background: #2d5e14; transform: scale(1.05); }
-    .play-btn:active { transform: scale(.95); }
-    .play-btn svg { fill: #fff; }
-
-    /* ── Volume ── */
-    .volume-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 36px;
-    }
-    .vol-icon { color: #74806a; flex-shrink: 0; }
-    .vol-slider-wrap {
-      flex: 1;
-      position: relative;
-      height: 4px;
-      cursor: pointer;
-      border-radius: 2px;
-    }
-    .vol-slider-wrap::before {
-      content: '';
-      position: absolute;
-      inset: -8px 0;
-    }
-    .vol-bg {
-      position: absolute;
-      inset: 0;
-      background: #dfe6d2;
-      border-radius: 2px;
-    }
-    .vol-fill {
-      position: absolute;
-      left: 0; top: 0; bottom: 0;
-      width: 100%;
-      background: #3f7d20;
-      border-radius: 2px;
-      pointer-events: none;
-    }
-    .vol-slider-wrap:hover .vol-fill { background: #2d5e14; }
-    input.vol-input {
-      position: absolute;
-      inset: -10px 0;
-      width: 100%;
-      opacity: 0;
-      cursor: pointer;
-      z-index: 2;
-      margin: 0;
-    }
-
-    /* ── Actions ── */
-    .actions-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 32px;
-      padding: 0 4px;
-    }
-    .action-icon-btn {
-      background: none;
-      border: none;
-      cursor: pointer;
-      color: #74806a;
-      padding: 6px;
-      display: flex;
-      align-items: center;
-      transition: color .15s;
-      -webkit-tap-highlight-color: transparent;
-    }
-    .action-icon-btn:hover { color: #24301d; }
-
-    /* ── Footer CTA ── */
-    .brand {
-      text-align: center;
-      font-size: 15px;
-      line-height: 1.5;
-      font-weight: 600;
-      color: #74806a;
-      text-decoration: none;
-      letter-spacing: .04em;
-      margin-top: auto;
-      padding: 8px 0;
-      transition: color .15s;
-    }
-    .brand:hover { color: #24301d; }
-    .brand span { color: #3f7d20; }
-
-    audio { display: none; }
+    .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 28px); transform: translate(-50%, 20px); background: var(--verde); color: var(--creme); padding: 12px 18px; border-radius: 99px; font-size: .9375rem; font-weight: 600; box-shadow: var(--sombra-2); opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; white-space: nowrap; z-index: 50; }
+    .toast.on { opacity: 1; transform: translate(-50%, 0); }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } .arte { transform: none; } }
   </style>
 </head>
 <body>
+  <div id="tela"><div class="pagina" id="pagina"></div></div>
+  <div class="toast" id="toast"></div>
+  <audio id="audio" preload="metadata"></audio>
 
-<div class="bg-blur"></div>
+  <script>
+    /* os dados desta canção (tabela presentes) e o endereço do funil, vindos do servidor */
+    const D = <?= $dados ?>;
+    const SITE_URL = <?= json_encode(SITE_URL) ?>;
+    const LOGO = '/abacate.png';
 
-<div class="page">
+    const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const S = (p, sw = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+    const I = {
+      compartir: S('<path d="M12 15.5V3.8"/><path d="m7.6 8 4.4-4.4L16.4 8"/><path d="M5.5 12.5v6a1.8 1.8 0 0 0 1.8 1.8h9.4a1.8 1.8 0 0 0 1.8-1.8v-6"/>'),
+      nota: S('<path d="M9 18V6.2l10-2V15"/><circle cx="6.6" cy="18" r="2.4"/><circle cx="16.6" cy="15" r="2.4"/>'),
+      volta: S('<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.2 4.2v3.6h3.6"/>', 1.8),
+      vai: S('<path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.8 4.2v3.6h-3.6"/>', 1.8),
+      play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
+      pausa: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>'
+    };
+    const toastEl = document.getElementById('toast'); let toastT;
+    const toast = msg => { toastEl.textContent = msg; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 2600); };
 
-  <!-- Top bar -->
-  <div class="top-bar">
-    <button class="icon-btn" onclick="history.back()" aria-label="Volver">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-        <polyline points="6 9 12 15 18 9"/>
-      </svg>
-    </button>
-    <span class="top-label">Reproduciendo</span>
-    <button class="icon-btn" aria-label="Más opciones" onclick="shareMusic(event)">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-        <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
-      </svg>
-    </button>
-  </div>
+    const nomeBonito = (() => { const n = String(D.nome || '').trim(); return n ? n.charAt(0).toUpperCase() + n.slice(1) : ''; })();
+    const TITULO = nomeBonito ? 'Canción para ' + nomeBonito : (D.titulo || 'Tu canción especial');
+    /* O link que se compartilha é o da página, sem nada depois (nem um ?editar de link antigo). */
+    const LINK = location.origin + location.pathname;
+    document.title = TITULO + ' · abcMusic';
 
-  <!-- Cover -->
-  <div class="cover-wrap">
-    <?php if ($cover_url): ?>
-      <img src="<?= $cover_url ?>" alt="Portada de la canción" loading="eager">
-    <?php else: ?>
-      <div class="cover-placeholder">🎵</div>
-    <?php endif; ?>
-  </div>
-
-  <!-- Track info -->
-  <div class="track-info">
-    <div class="track-text">
-      <div class="track-title"><?= $titulo ?></div>
-      <div class="track-sub">abcMusic</div>
-    </div>
-    <button class="heart-btn" id="heartBtn" onclick="toggleHeart()" aria-label="Me gusta">
-      <svg id="heartIcon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M12 21.593c-5.63-5.539-11-10.297-11-14.402 0-3.791 3.068-5.191 5.281-5.191 1.312 0 4.151.501 5.719 4.457 1.59-3.968 4.464-4.447 5.726-4.447 2.54 0 5.274 1.621 5.274 5.181 0 4.069-5.136 8.625-11 14.402z"/>
-      </svg>
-    </button>
-  </div>
-
-  <!-- Progress bar -->
-  <div class="progress-section">
-    <div class="progress-track-wrap" id="progressArea">
-      <div class="progress-bg"></div>
-      <div class="progress-fill" id="progressFill"></div>
-      <div class="progress-thumb" id="progressThumb"></div>
-    </div>
-    <div class="time-row">
-      <span id="timeNow">0:00</span>
-      <span id="timeDur">0:00</span>
-    </div>
-  </div>
-
-  <!-- Controls -->
-  <div class="controls">
-    <button class="ctrl-btn" id="shuffleBtn" aria-label="Aleatorio">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/>
-      </svg>
-    </button>
-
-    <button class="ctrl-btn" onclick="seek(-10)" aria-label="Retroceder 10 segundos">
-      <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/>
-        <text x="12" y="16" text-anchor="middle" font-size="5.5" font-weight="bold" fill="currentColor" font-family="sans-serif">10</text>
-      </svg>
-    </button>
-
-    <button class="play-btn" id="playBtn" onclick="togglePlay()" aria-label="Reproducir/Pausar">
-      <svg id="iconPlay" width="30" height="30" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-      <svg id="iconPause" width="30" height="30" viewBox="0 0 24 24" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-    </button>
-
-    <button class="ctrl-btn" onclick="seek(10)" aria-label="Adelantar 10 segundos">
-      <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M12 5V1l5 5-5 5V7c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/>
-        <text x="12" y="16" text-anchor="middle" font-size="5.5" font-weight="bold" fill="currentColor" font-family="sans-serif">10</text>
-      </svg>
-    </button>
-
-    <button class="ctrl-btn" id="repeatBtn" aria-label="Repetir">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/>
-      </svg>
-    </button>
-  </div>
-
-  <!-- Volume -->
-  <div class="volume-row">
-    <svg class="vol-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z"/>
-    </svg>
-    <div class="vol-slider-wrap">
-      <div class="vol-bg"></div>
-      <div class="vol-fill" id="volFill"></div>
-      <input type="range" class="vol-input" id="volInput" min="0" max="100" value="100" aria-label="Volumen">
-    </div>
-    <svg class="vol-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
-    </svg>
-  </div>
-
-  <!-- Actions row -->
-  <div class="actions-row">
-    <button class="action-icon-btn" aria-label="Dispositivos">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M21 3H3c-1.1 0-2 .9-2 2v3h2V5h18v13h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-10 8H1c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h10c.55 0 1-.45 1-1V12c0-.55-.45-1-1-1zm-1 10H2v-8h8v8zm-4-1c.83 0 1.5-.67 1.5-1.5S7.83 17 7 17s-1.5.67-1.5 1.5S6.17 20 7 20z"/>
-      </svg>
-    </button>
-
-    <button class="action-icon-btn" onclick="shareMusic(event)" aria-label="Compartir">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92c0-1.61-1.31-2.92-2.92-2.92zM18 4c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zM6 13c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm12 7.02c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z"/>
-      </svg>
-    </button>
-  </div>
-
-  <!-- CTA -->
-  <a class="brand" href="<?= SITE_URL ?>/?utm_source=link_pagina_entrega" target="_blank" rel="noopener">
-    ¿Te gustó? Crea otra en <span>abcMusic</span>
-  </a>
-
-</div>
-
-<audio id="audio" src="<?= $audio_url ?>" preload="metadata"></audio>
-
-<script>
-  const audio         = document.getElementById('audio');
-  const progressFill  = document.getElementById('progressFill');
-  const progressThumb = document.getElementById('progressThumb');
-  const timeNow       = document.getElementById('timeNow');
-  const timeDur       = document.getElementById('timeDur');
-  const iconPlay      = document.getElementById('iconPlay');
-  const iconPause     = document.getElementById('iconPause');
-  const volInput      = document.getElementById('volInput');
-  const volFill       = document.getElementById('volFill');
-
-  const trackTitle    = <?= json_encode($titulo) ?>;
-
-  function fmt(s) {
-    s = Math.floor(s || 0);
-    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-  }
-
-  audio.addEventListener('loadedmetadata', () => {
-    timeDur.textContent = fmt(audio.duration);
-  });
-
-  audio.addEventListener('timeupdate', () => {
-    if (!audio.duration) return;
-    const pct = (audio.currentTime / audio.duration) * 100;
-    progressFill.style.width  = pct + '%';
-    progressThumb.style.left  = pct + '%';
-    timeNow.textContent = fmt(audio.currentTime);
-  });
-
-  audio.addEventListener('ended', () => {
-    iconPlay.style.display  = '';
-    iconPause.style.display = 'none';
-  });
-
-  function togglePlay() {
-    if (audio.paused) {
-      audio.play();
-      iconPlay.style.display  = 'none';
-      iconPause.style.display = '';
-    } else {
-      audio.pause();
-      iconPlay.style.display  = '';
-      iconPause.style.display = 'none';
+    async function compartir() {
+      const dados = { title: TITULO, text: 'Te hice una canción', url: LINK };
+      if (navigator.share) { try { await navigator.share(dados); } catch (e) { } return; }
+      try { await navigator.clipboard.writeText(LINK); toast('Enlace copiado. Pégalo donde quieras.'); } catch (e) { prompt('Copia el enlace:', LINK); }
     }
-  }
 
-  function seek(delta) {
-    audio.currentTime = Math.max(0, Math.min(audio.duration || 0, audio.currentTime + delta));
-  }
-
-  document.getElementById('progressArea').addEventListener('click', function(e) {
-    if (!audio.duration) return;
-    const rect = this.getBoundingClientRect();
-    audio.currentTime = ((e.clientX - rect.left) / rect.width) * audio.duration;
-  });
-
-  // Volume
-  volInput.addEventListener('input', function() {
-    audio.volume = this.value / 100;
-    volFill.style.width = this.value + '%';
-  });
-
-  // Repeat
-  let isRepeat = false;
-  document.getElementById('repeatBtn').addEventListener('click', function() {
-    isRepeat = !isRepeat;
-    audio.loop = isRepeat;
-    this.classList.toggle('active', isRepeat);
-  });
-
-  // Shuffle (visual only — single track)
-  document.getElementById('shuffleBtn').addEventListener('click', function() {
-    this.classList.toggle('active');
-  });
-
-  // Like
-  let hearted = false;
-  function toggleHeart() {
-    hearted = !hearted;
-    document.getElementById('heartIcon').style.color = hearted ? '#3f7d20' : '#3f7d20';
-    document.getElementById('heartBtn').style.transform = 'scale(.88)';
-    setTimeout(() => document.getElementById('heartBtn').style.transform = '', 150);
-  }
-
-  // Share
-  function shareMusic(e) {
-    if (navigator.share) {
-      navigator.share({
-        title: trackTitle,
-        text: '¡Escucha esta canción especial hecha por abcMusic!',
-        url: window.location.href
-      }).catch(() => {});
-    } else {
-      const btn = e && e.currentTarget;
-      navigator.clipboard.writeText(window.location.href).then(() => {
-        if (!btn) return;
-        btn.style.color = '#3f7d20';
-        setTimeout(() => btn.style.color = '', 1500);
-      }).catch(() => {
-        alert('Copia el enlace: ' + window.location.href);
+    /* ---------- a letra, em estrofes (a mesma leitura do app) ---------- */
+    function blocoLetra(texto) {
+      const NOMES = { verse: 'Verso', chorus: 'Coro', 'pre-chorus': 'Pre-coro', bridge: 'Puente', intro: 'Intro', outro: 'Final', 'final chorus': 'Coro final' };
+      const box = h('div', 'letra-fixa cortada');
+      const chave = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      const estrofes = String(texto || '').replace(/\r/g, '').split(/\n\s*\n/).map(e => e.trim()).filter(Boolean);
+      const vezes = {}; estrofes.forEach(e => { const k = chave(e); vezes[k] = (vezes[k] || 0) + 1; });
+      let nV = 0;
+      estrofes.forEach(e => {
+        let linhas = e.split('\n').map(x => x.trim()).filter(Boolean), rot = '';
+        const m1 = linhas[0] && linhas[0].match(/^\[([^\]]+)\]$/);
+        if (m1) { const k = m1[1].toLowerCase().replace(/\s*\d+$/, ''); rot = NOMES[k] || m1[1]; linhas = linhas.slice(1); }
+        if (!linhas.length) return;
+        const coro = vezes[chave(e)] > 1 || /coro/i.test(rot);
+        if (!rot) rot = coro ? 'Coro' : 'Verso ' + (++nV);
+        const b = h('div', 'estrofe' + (coro ? ' coro' : ''));
+        b.append(h('small', '', rot), h('p'));
+        b.lastChild.innerHTML = linhas.map(esc).join('<br>');
+        box.appendChild(b);
       });
+      return box;
     }
-  }
-</script>
+
+    /* ---------- monta a página ---------- */
+    const pg = document.getElementById('pagina');
+    const audio = document.getElementById('audio');
+    audio.src = D.audio || '';
+
+    const barra = h('header', 'barra');
+    barra.innerHTML = `<div class="b-esq"><img class="b-logo" src="${LOGO}" alt=""><span class="b-marca">abcMusic</span></div>`;
+    const bComp = h('button', 'b-circ'); bComp.innerHTML = I.compartir; bComp.setAttribute('aria-label', 'Compartir'); bComp.onclick = compartir;
+    barra.appendChild(bComp);
+
+    const amb = h('div', 'ambiente');
+    const dedic = h('div', 'dedic');
+    if (nomeBonito) { dedic.innerHTML = '<small>Una canción para</small><h1></h1>'; dedic.lastChild.textContent = nomeBonito; }
+    else { dedic.innerHTML = '<h1 class="longo"></h1>'; dedic.lastChild.textContent = TITULO; }
+    if (nomeBonito.length > 12) dedic.lastChild.classList.add('longo');
+
+    const arte = h('div', 'arte'), capa = h('div', 'capa');
+    const mono = () => { capa.style.background = 'var(--salvia)'; capa.style.color = 'var(--verde)'; capa.innerHTML = '<span></span>'; capa.firstChild.textContent = (nomeBonito.charAt(0) || '♪').toUpperCase(); amb.innerHTML = ''; amb.classList.add('mono'); };
+    if (D.capa) { const img = new Image(); img.alt = ''; img.onerror = mono; img.src = D.capa; capa.appendChild(img); amb.innerHTML = '<img alt="">'; amb.firstChild.src = D.capa; } else mono();
+    arte.appendChild(capa);
+
+    const toc = h('div', 'tocador');
+    toc.innerHTML = `<div class="t-topo"><span class="eq"><i></i><i></i><i></i></span><b></b></div>
+      <div class="scrub"><div class="scrub-trilho"><i></i></div><div class="scrub-tempos"><span>0:00</span><span>–:––</span></div></div>
+      <div class="tocar-linha"></div>`;
+    toc.querySelector('.t-topo b').textContent = TITULO;
+    const scrub = toc.querySelector('.scrub'), fill = scrub.querySelector('i'), [tA, tB] = scrub.querySelectorAll('.scrub-tempos span');
+    const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+    let arrastando = null;
+    const pinta = () => { const dur = audio.duration || 0, p = arrastando != null ? arrastando : (dur ? audio.currentTime / dur : 0); fill.style.transform = `scaleX(${p})`; tA.textContent = fmt(p * dur); tB.textContent = dur ? '-' + fmt(dur - p * dur) : '–:––'; };
+    const fracao = e => { const r = scrub.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
+    scrub.onpointerdown = e => { scrub.setPointerCapture(e.pointerId); scrub.classList.add('pegou'); arrastando = fracao(e); pinta(); };
+    scrub.onpointermove = e => { if (arrastando == null) return; arrastando = fracao(e); pinta(); };
+    scrub.onpointerup = scrub.onpointercancel = () => { if (arrastando == null) return; if (audio.duration) audio.currentTime = arrastando * audio.duration; arrastando = null; scrub.classList.remove('pegou'); pinta(); };
+
+    const pulo = (seg, ico) => { const b = h('button', 'pulo'); b.innerHTML = ico + '<span>10</span>'; b.setAttribute('aria-label', (seg < 0 ? 'Retroceder' : 'Adelantar') + ' 10 segundos'); b.onclick = () => { audio.currentTime = Math.max(0, Math.min(audio.duration || 0, audio.currentTime + seg)); pinta(); }; return b; };
+    const tocar = h('button', 'tocar-g'); tocar.innerHTML = I.play; tocar.setAttribute('aria-label', 'Reproducir');
+    tocar.onclick = () => { if (audio.paused) audio.play().catch(() => toast('No pudimos reproducir la canción.')); else audio.pause(); };
+    toc.querySelector('.tocar-linha').append(pulo(-10, I.volta), tocar, pulo(10, I.vai));
+    const estado = on => { tocar.innerHTML = on ? I.pausa : I.play; tocar.setAttribute('aria-label', on ? 'Pausar' : 'Reproducir'); arte.classList.toggle('tocando', on); toc.classList.toggle('tocando', on); };
+    audio.onplay = () => estado(true); audio.onpause = () => estado(false);
+    audio.ontimeupdate = audio.onloadedmetadata = audio.onended = pinta;
+
+    /* UMA ação principal: compartilhar */
+    const reg = h('button', 'btn regalar'); reg.innerHTML = I.compartir + 'Compartir esta canción'; reg.onclick = compartir;
+    const regNota = h('p', 'nota', 'Envía el enlace a quien quieras.');
+
+    pg.append(barra, amb, dedic, arte, toc, reg, regNota);
+
+    /* a letra */
+    if (String(D.letra || '').trim()) {
+      const cx = h('section', 'letra-cx'), box = blocoLetra(D.letra);
+      cx.innerHTML = `<div class="letra-topo"><i>${I.nota}</i><h2>La letra</h2></div>`;
+      const ver = h('button', 'btn liso', 'Ver toda la letra');
+      ver.onclick = () => { const cortada = box.classList.toggle('cortada'); ver.textContent = cortada ? 'Ver toda la letra' : 'Ver menos'; if (cortada) cx.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+      cx.append(box, ver);
+      pg.appendChild(cx);
+    }
+
+    /* o convite (o mesmo link rastreado de hoje) */
+    const c = h('div', 'convite');
+    c.innerHTML = `<img src="${LOGO}" alt=""><div><b>¿Te gustó?</b><span>Crea una canción así para alguien especial.</span></div>`;
+    const b = h('a', '', 'Crear'); b.href = SITE_URL + '/?utm_source=link_pagina_entrega'; b.target = '_blank'; b.rel = 'noopener';
+    c.appendChild(b);
+    pg.append(c, h('p', 'nota rodape', 'Hecha con cariño en abcMusic'));
+  </script>
 </body>
 </html>
