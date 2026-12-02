@@ -1,6 +1,10 @@
 Options -Indexes
 RewriteEngine On
 
+# Libro de recuerdos: /libro/<uuid> → libro.php
+# (fica ANTES das condições abaixo: elas valem só para a regra do index.php)
+RewriteRule ^libro/ libro.php [L]
+
 # Do not rewrite real files
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d

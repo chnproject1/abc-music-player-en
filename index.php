@@ -20,9 +20,12 @@ if (strlen($uuid) !== 36) {
     die('Canción no encontrada.');
 }
 
-// Funil em espanhol (link "crea otra"). Troque pela variável SITE_URL no
-// Easypanel quando o site novo estiver no ar; sem ela, cai no antigo.
-define('SITE_URL', rtrim(getenv('SITE_URL') ?: 'https://abcmusic-quiz-us.netlify.app', '/'));
+// Funil para onde vai o botão "Crear" do convite: a QUIZ ES V2, a que vende hoje.
+// O endereço fica AQUI, e não mais na variável SITE_URL do Easypanel: ela apontava
+// para o quiz antigo (V1, abcmusic-quiz-es) e ninguém via (2026-12-02).
+// ⚠ AVISO: quando os testes da V3 terminarem, trocar para
+//   https://abcmusic-es-quiz-v3.netlify.app
+define('SITE_URL', 'https://abcmusic-es-quiz-v2.netlify.app');
 define('SUPABASE_URL',   'https://baltzukuszagxcgkfrpi.supabase.co');
 define('SUPABASE_KEY',   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJhbHR6dWt1c3phZ3hjZ2tmcnBpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzczMTg4MjMsImV4cCI6MjA5Mjg5NDgyM30.gcRHTzssV3OsbObvnpnbROrrpA8Dn6zZz9j_qDJdw0s');
 define('SUPABASE_TABLE', 'presentes');
