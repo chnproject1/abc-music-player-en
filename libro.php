@@ -12,6 +12,10 @@
 //                   { "titulo": "…", "texto": "…" } ] }               ← página de texto
 //  A página põe sozinha a dedicatória (1ª) e o fim (última). Foto deitada entra
 //  sempre com margem. Sem livro (ou sem nenhuma foto): vai pra página da canção.
+//  Canção com outra versão (outro ritmo): o livro é um só e a versão que toca
+//  vai FIXA NO LINK — /libro/{uuid}?v=2 toca a outra (`libro.outra`, gravado pelo
+//  portal: { ritmo, audio, pagina }). Quem escolhe é quem comprou, no app; quem
+//  recebe o link não troca nada (decisão do João, 2026-12-02).
 //  NÃO tem edição: o cliente não altera foto nem texto depois de pronto (decisão
 //  do João, 2026-12-02). Desenho: dev-local-v3/previa-pagina/livro.html; este
 //  arquivo é GERADO a partir dele (dev-local-v3/gerar-libro-php.cjs).
@@ -78,6 +82,18 @@ if ($capa === '') {
     exit;
 }
 
+// Qual versão toca: a original, ou a do outro ritmo quando o link termina em ?v=2
+// (e ela existe). Os links pra canção acompanham: vão pra página daquela versão.
+$audio   = (string)($m['audio_url'] ?? '');
+$cancion = '/' . $uuid;
+$outra   = is_array($libro) && is_array($libro['outra'] ?? null) ? $libro['outra'] : [];
+$v2      = ($_GET['v'] ?? '') === '2'
+        && strpos((string)($outra['audio'] ?? ''), SUPABASE_URL . '/storage/v1/object/public/') === 0;
+if ($v2) {
+    $audio = (string)$outra['audio'];
+    if (preg_match('#/([a-f0-9-]{36})/?$#i', (string)($outra['pagina'] ?? ''), $u)) $cancion = '/' . $u[1];
+}
+
 $nome = trim((string)($m['nome'] ?? ''));
 if (function_exists('mb_strtoupper')) $nome = mb_strtoupper(mb_substr($nome, 0, 1)) . mb_substr($nome, 1);   // "laura" → "Laura"
 $nome_html = htmlspecialchars($nome !== '' ? $nome : 'ti');
@@ -87,7 +103,8 @@ $capa_html = htmlspecialchars($capa);
 // feche a tag <script>).
 $dados = json_encode([
     'nome'        => $nome,
-    'audio'       => (string)($m['audio_url'] ?? ''),
+    'audio'       => $audio,
+    'v2'          => $v2,
     'capa'        => $capa,
     'dedicatoria' => (string)($libro['dedicatoria'] ?? ''),
     'paginas'     => $paginas,
@@ -223,7 +240,7 @@ header('Cache-Control: no-cache');
     const Q = new URLSearchParams(location.search);            // ?pag=N abre direto numa página
     const NOME = D.nome;
     const LIVRO = { capa: D.capa, paginas: [{ para: true, texto: D.dedicatoria }, ...D.paginas, { fim: true }] };
-    const LINK_CANCION = <?= json_encode('/' . $uuid) ?>;
+    const LINK_CANCION = <?= json_encode($cancion) ?>;
     const SITE_URL = <?= json_encode(SITE_URL) ?>;
 
     const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -243,7 +260,7 @@ header('Cache-Control: no-cache');
     let pag = 0, voltou = false;                             // 0 = capa fechada; 1..TOTAL = a página (no computador, a da esquerda)
 
     function compartir() {
-      const url = location.origin + location.pathname;
+      const url = location.origin + location.pathname + (D.v2 ? '?v=2' : '');   // envia a mesma versão que está aberta
       if (navigator.share) navigator.share({ title: 'Un libro para ' + NOME, text: 'Hice esto para ti.', url }).catch(() => {});
       else navigator.clipboard?.writeText(url);
     }
